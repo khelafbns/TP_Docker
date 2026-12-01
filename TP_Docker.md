@@ -92,3 +92,28 @@ tar czf ... -C /source . crée une archive gzip du contenu du volume.
 --rm supprime le conteneur Alpine temporaire à la fin.
 
 Pour une sauvegarde cohérente, arrêtez PostgreSQL avant (docker stop pg), puis relancez-le après (docker start pg). Si vous copiez les fichiers pendant que la base écrit, l'archive peut être incohérente.
+
+Exo3
+Q1.bridge : c'est le réseau par défaut. Docker crée un réseau privé virtuel sur l'hôte, avec un pont (docker0). Chaque conteneur reçoit une IP privée dans ce réseau. Les conteneurs peuvent communiquer entre eux et sortir vers Internet grâce au NAT. Depuis l'extérieur, on ne les atteint que par des ports publiés (-p).
+host : le conteneur n'a pas d'isolation réseau. Il partage directement la pile réseau de l'hôte : mêmes interfaces, même IP, mêmes ports. Un nginx sur le port 80 écoute donc directement sur le port 80 de l'hôte, sans -p. C'est plus performant, mais moins isolé. Sur Docker Desktop (Windows/Mac), le comportement est limité.
+none : le conteneur n'a aucune connectivité réseau, seulement l'interface lo (loopback). C'est l'isolation totale, utile pour des traitements qui ne doivent rien communiquer.
+
+Q2.Le réseau bridge par défaut ne fournit pas de résolution DNS entre conteneurs. Les conteneurs n'y connaissent les autres que par leur adresse IP. Le nom c2 n'est enregistré nulle part de façon accessible depuis c1. L'ancienne option --link contournait ce problème, mais elle est dépréciée.
+
+Q3.Sur un réseau bridge créé par l'utilisateur, Docker active un serveur DNS intégré, joignable à l'adresse 127.0.0.11 dans chaque conteneur. Ce serveur résout automatiquement le nom de chaque conteneur (et ses alias) vers son IP sur ce réseau. C'est aussi plus robuste que l'IP, qui peut changer à chaque redémarrage.
+
+Q4.Le client et web sont sur le même réseau tp-net. Ils communiquent directement par ce réseau interne : le DNS Docker résout web vers son IP, puis le client contacte le port 80 du conteneur. Publier un port (-p) sert uniquement à exposer un service à l'hôte ou à l'extérieur. Entre conteneurs d'un même réseau, tous les ports sont accessibles entre eux.
+
+Q5.Non. Le navigateur tourne sur l'hôte, et rien n'écoute sur le port 8082 de l'hôte. Aucun mapping hôte → conteneur n'a été créé. Le nom web n'est d'ailleurs pas résolvable depuis l'hôte, car le DNS Docker ne sert que les conteneurs.
+Q6.
+	Par nom de conteneur	Par port publié
+Qui peut y accéder ?	Seulement les conteneurs du même réseau	L'hôte (et l'extérieur selon le pare-feu)
+Mécanisme	DNS interne Docker et réseau virtuel	NAT / redirection hôte:8082 → conteneur:80
+Port utilisé	Le port réel du conteneur (80)	Le port de l'hôte (8082)
+Usage typique	Communication interne (API → base de données)	Exposer un service aux utilisateurs
+
+Q7.
+Sécurité : on limite la surface d'attaque. Par exemple, la base de données n'est joignable que par le backend, et jamais directement par le frontend ou un conteneur compromis.
+Segmentation : on sépare les couches, par exemple un réseau front-net (proxy et frontend) et un réseau back-net (API et base de données). Seule l'API est connectée aux deux.
+Moindre privilège : chaque service ne voit que ce dont il a besoin, ce qui limite la propagation d'une attaque.
+Organisation : plusieurs projets peuvent tourner sur la même machine sans interférer, ni avoir de conflit de noms.
